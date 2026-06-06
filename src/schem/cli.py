@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -376,6 +377,75 @@ def mirror_cmd(
     _write_schematic(result, out, plugin)
 
     typer.echo(f"Mirrored {input_file.name} across {axis.upper()} -> {out.name}")
+
+
+@app.command()
+def stack(
+    input_file: Path = typer.Argument(..., help="Input schematic file"),
+    count: int = typer.Argument(..., help="Number of copies"),
+    axis: str = typer.Argument(..., help="Axis to stack along (x, y, z)"),
+    gap: int = typer.Option(0, "--gap", "-g", help="Air blocks between copies"),
+    output_file: Path | None = typer.Option(
+        None, "--output", "-o", help="Output file (default: <input>_stacked.<ext>)"
+    ),
+) -> None:
+    """Tile a schematic N times along an axis."""
+    schematic, plugin = _load_schematic(input_file)
+
+    try:
+        result = ops.stack(schematic, count, axis, gap)
+    except ValueError as e:
+        _error(str(e))
+        return
+
+    out = output_file if output_file is not None else _default_output(input_file, "stacked")
+    _write_schematic(result, out, plugin)
+
+    typer.echo(
+        f"Stacked {input_file.name} {count}x along {axis.upper()} "
+        f"(gap={gap}) -> {result.width}x{result.height}x{result.length} -> {out.name}"
+    )
+
+
+@app.command("palette")
+def palette_cmd(
+    input_file: Path = typer.Argument(..., help="Input schematic file"),
+    json_output: bool = typer.Option(False, "--json", "-j", help="Output as JSON"),
+) -> None:
+    """List all block types used in a schematic."""
+    schematic, plugin = _load_schematic(input_file)
+
+    counts = schematic.block_count()
+
+    # Exclude air from counts
+    non_air_counts: dict[str, int] = {
+        name: count for name, count in counts.items()
+        if name not in ("minecraft:air", "minecraft:cave_air", "minecraft:void_air", "air")
+    }
+
+    # Sort by count descending
+    sorted_blocks = sorted(non_air_counts.items(), key=lambda x: x[1], reverse=True)
+    total_blocks = sum(non_air_counts.values())
+    palette_size = len(non_air_counts)
+
+    if json_output:
+        output = {
+            "file": input_file.name,
+            "format": plugin.name,
+            "dimensions": [schematic.width, schematic.height, schematic.length],
+            "total_blocks": total_blocks,
+            "palette_size": palette_size,
+            "blocks": {name: count for name, count in sorted_blocks},
+        }
+        typer.echo(json.dumps(output, indent=2))
+    else:
+        typer.echo(
+            f"Block palette for {input_file.name} "
+            f"({palette_size} types, {total_blocks} blocks):"
+        )
+        for name, count in sorted_blocks:
+            pct = (count / total_blocks * 100) if total_blocks > 0 else 0.0
+            typer.echo(f"  {name:<40} {count:>6}  ({pct:.1f}%)")
 
 
 @app.command()

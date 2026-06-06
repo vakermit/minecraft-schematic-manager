@@ -2,7 +2,7 @@
 
 from .schematic import Schematic
 from .types import BlockState, BlockEntity
-from .operations import trim, crop, merge, replace_blocks, rotate, mirror
+from .operations import trim, crop, merge, replace_blocks, rotate, mirror, stack
 
 __all__ = [
     "Schematic",
@@ -14,4 +14,5 @@ __all__ = [
     "replace_blocks",
     "rotate",
     "mirror",
+    "stack",
 ]

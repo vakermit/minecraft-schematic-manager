@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from schem.core.schematic import Schematic
-from schem.core.operations import trim, crop, merge, replace_blocks, rotate, mirror
+from schem.core.operations import trim, crop, merge, replace_blocks, rotate, mirror, stack
 
 
 def _make_schematic(
@@ -352,3 +352,113 @@ class TestMirror:
 
         result = mirror(mirror(schem, "x"), "x")
         assert _get_block_name(result, 1, 2, 3) == "minecraft:stone"
+
+
+class TestStack:
+    def test_stack_y_axis(self):
+        """3x3x3 stacked 3 times along Y -> 3x9x3."""
+        palette = {0: "minecraft:air", 1: "minecraft:stone"}
+        schem = _make_schematic(3, 3, 3, palette=palette, fill=1)
+
+        result = stack(schem, 3, "y")
+        assert result.width == 3
+        assert result.height == 9
+        assert result.length == 3
+        # All blocks should be stone (no gap)
+        for y in range(9):
+            for z in range(3):
+                for x in range(3):
+                    assert _get_block_name(result, x, y, z) == "minecraft:stone"
+
+    def test_stack_with_gap(self):
+        """3x3x3 stacked 2 times along X with gap 2 -> 8x3x3."""
+        palette = {0: "minecraft:air", 1: "minecraft:stone"}
+        schem = _make_schematic(3, 3, 3, palette=palette, fill=1)
+
+        result = stack(schem, 2, "x", gap=2)
+        assert result.width == 8  # 3 + 2 + 3
+        assert result.height == 3
+        assert result.length == 3
+        # First copy: x=0..2 should be stone
+        assert _get_block_name(result, 0, 0, 0) == "minecraft:stone"
+        assert _get_block_name(result, 2, 0, 0) == "minecraft:stone"
+        # Gap: x=3..4 should be air
+        assert _get_block_name(result, 3, 0, 0) == "minecraft:air"
+        assert _get_block_name(result, 4, 0, 0) == "minecraft:air"
+        # Second copy: x=5..7 should be stone
+        assert _get_block_name(result, 5, 0, 0) == "minecraft:stone"
+        assert _get_block_name(result, 7, 0, 0) == "minecraft:stone"
+
+    def test_stack_count_1(self):
+        """Count of 1 returns same dimensions."""
+        palette = {0: "minecraft:air", 1: "minecraft:stone"}
+        schem = _make_schematic(3, 3, 3, palette=palette, fill=1)
+
+        result = stack(schem, 1, "z")
+        assert result.width == 3
+        assert result.height == 3
+        assert result.length == 3
+
+    def test_stack_z_axis(self):
+        """2x2x2 stacked 3 times along Z with gap 1 -> 2x2x8."""
+        palette = {0: "minecraft:air", 1: "minecraft:stone"}
+        schem = _make_schematic(2, 2, 2, palette=palette, fill=1)
+
+        result = stack(schem, 3, "z", gap=1)
+        assert result.width == 2
+        assert result.height == 2
+        assert result.length == 8  # 2+1+2+1+2
+        # Middle gap at z=2
+        assert _get_block_name(result, 0, 0, 2) == "minecraft:air"
+        # Second copy starts at z=3
+        assert _get_block_name(result, 0, 0, 3) == "minecraft:stone"
+
+    def test_stack_invalid_axis(self):
+        """Invalid axis raises ValueError."""
+        schem = _make_schematic(2, 2, 2)
+        with pytest.raises(ValueError, match="Axis must be"):
+            stack(schem, 2, "w")
+
+    def test_stack_invalid_count(self):
+        """Count < 1 raises ValueError."""
+        schem = _make_schematic(2, 2, 2)
+        with pytest.raises(ValueError, match="Count must be"):
+            stack(schem, 0, "y")
+
+    def test_stack_preserves_block_entities(self):
+        """Block entities are duplicated into each copy at the correct offset."""
+        palette = {0: "minecraft:air", 1: "minecraft:stone"}
+        schem = _make_schematic(3, 3, 3, palette=palette, fill=1)
+        schem.block_entities[(1, 1, 1)] = {"id": "minecraft:chest"}
+
+        result = stack(schem, 2, "y", gap=0)
+        # First copy at (1, 1, 1)
+        assert (1, 1, 1) in result.block_entities
+        # Second copy at (1, 1+3, 1) = (1, 4, 1)
+        assert (1, 4, 1) in result.block_entities
+        assert result.block_entities[(1, 4, 1)]["id"] == "minecraft:chest"
+
+
+class TestRotateBlockStates:
+    def test_rotate_updates_palette_facing(self):
+        """Rotation updates facing properties in the palette."""
+        palette = {0: "minecraft:air", 1: "minecraft:oak_stairs[facing=north,half=bottom,shape=straight]"}
+        schem = _make_schematic(3, 3, 3, palette=palette, fill=1)
+
+        result = rotate(schem, "y", 90)
+        # After Y-axis 90 CW, north -> east
+        stair_state = None
+        for state in result.palette.values():
+            if "oak_stairs" in state:
+                stair_state = state
+                break
+        assert stair_state is not None
+        assert "facing=east" in stair_state
+
+    def test_rotate_plain_blocks_unchanged(self):
+        """Blocks with no directional properties stay the same in palette."""
+        palette = {0: "minecraft:air", 1: "minecraft:stone"}
+        schem = _make_schematic(3, 3, 3, palette=palette, fill=1)
+
+        result = rotate(schem, "y", 90)
+        assert "minecraft:stone" in result.palette.values()

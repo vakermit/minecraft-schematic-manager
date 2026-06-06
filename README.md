@@ -239,6 +239,10 @@ uv run pytest --cov=schem
 uv run pytest tests/test_csg_compiler.py -v
 ```
 
+## Disclaimer
+
+This software is provided "as is", without warranty of any kind. It is not affiliated with or endorsed by Mojang, Microsoft, or any mod author. Schematic files produced by this tool may not load correctly in all Minecraft versions or mod configurations. Always back up your worlds before importing schematics. Use at your own risk.
+
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE).

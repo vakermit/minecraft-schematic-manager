@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .block_rotation import rotate_block_state
 from .schematic import Schematic
 
 
@@ -375,11 +376,16 @@ def _rotate_90(schematic: Schematic, axis: str) -> Schematic:
             nx, ny, nz = h - 1 - by, bx, bz
         new_block_entities[(nx, ny, nz)] = data.copy()
 
+    # Rotate palette block states to match the spatial rotation
+    new_palette: dict[int, str] = {}
+    for idx, state in schematic.palette.items():
+        new_palette[idx] = rotate_block_state(state, axis, 1)
+
     return Schematic(
         width=new_w,
         height=new_h,
         length=new_l,
-        palette=dict(schematic.palette),
+        palette=new_palette,
         blocks=new_blocks,
         block_entities=new_block_entities,
     )
@@ -430,6 +436,98 @@ def mirror(schematic: Schematic, axis: str) -> Schematic:
         height=h,
         length=l,
         palette=dict(schematic.palette),
+        blocks=new_blocks,
+        block_entities=new_block_entities,
+    )
+
+
+def stack(schematic: Schematic, count: int, axis: str, gap: int = 0) -> Schematic:
+    """Tile a schematic N times along an axis with an optional gap (air blocks between copies).
+
+    Args:
+        schematic: Source schematic to tile.
+        count: Number of copies (1 = just the original, 2 = original + 1 copy, etc.).
+        axis: 'x', 'y', or 'z' (case-insensitive).
+        gap: Number of air blocks inserted between each copy.
+
+    Returns:
+        A new Schematic with the tiled result.
+
+    Raises:
+        ValueError: If axis is invalid or count < 1.
+    """
+    axis = axis.lower()
+    if axis not in ("x", "y", "z"):
+        raise ValueError(f"Axis must be 'x', 'y', or 'z', got '{axis}'")
+    if count < 1:
+        raise ValueError(f"Count must be >= 1, got {count}")
+
+    w, h, l = schematic.width, schematic.height, schematic.length
+
+    # Calculate new dimensions
+    if axis == "x":
+        new_w = w * count + gap * (count - 1)
+        new_h = h
+        new_l = l
+    elif axis == "y":
+        new_w = w
+        new_h = h * count + gap * (count - 1)
+        new_l = l
+    else:  # z
+        new_w = w
+        new_h = h
+        new_l = l * count + gap * (count - 1)
+
+    # Ensure air is in the palette for gaps
+    new_palette = dict(schematic.palette)
+    air_id: int | None = None
+    for pid, name in new_palette.items():
+        if _is_air(name):
+            air_id = pid
+            break
+    if air_id is None:
+        air_id = max(new_palette.keys(), default=-1) + 1
+        new_palette[air_id] = "minecraft:air"
+
+    new_blocks = bytearray([air_id] * (new_w * new_h * new_l))
+    new_block_entities: dict[tuple[int, int, int], dict] = {}
+
+    for copy_idx in range(count):
+        # Calculate offset for this copy along the stacking axis
+        if axis == "x":
+            offset_x = copy_idx * (w + gap)
+            offset_y = 0
+            offset_z = 0
+        elif axis == "y":
+            offset_x = 0
+            offset_y = copy_idx * (h + gap)
+            offset_z = 0
+        else:  # z
+            offset_x = 0
+            offset_y = 0
+            offset_z = copy_idx * (l + gap)
+
+        # Copy blocks
+        for y in range(h):
+            for z in range(l):
+                for x in range(w):
+                    old_idx = y * l * w + z * w + x
+                    nx = x + offset_x
+                    ny = y + offset_y
+                    nz = z + offset_z
+                    new_idx = ny * new_l * new_w + nz * new_w + nx
+                    new_blocks[new_idx] = schematic.blocks[old_idx]
+
+        # Copy block entities with offset
+        for (bx, by, bz), data in schematic.block_entities.items():
+            new_pos = (bx + offset_x, by + offset_y, bz + offset_z)
+            new_block_entities[new_pos] = data.copy()
+
+    return Schematic(
+        width=new_w,
+        height=new_h,
+        length=new_l,
+        palette=new_palette,
         blocks=new_blocks,
         block_entities=new_block_entities,
     )
